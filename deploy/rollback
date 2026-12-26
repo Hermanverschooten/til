@@ -1,0 +1,113 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Switches traffic back to the other slot, which still holds the previous release. Nothing is
+# extracted and no artifact is needed: this is purely a traffic, symlink and systemd move, so it
+# is fast and works even when CI is broken or the build that caused the problem is long gone.
+#
+# Usage: rollback [--dry-run] [--yes]
+#
+# The settings below are duplicated from ./deploy rather than sourced, so each script stays
+# self-contained and runnable while the other is mid-flight.
+STATE_FILE="/opt/til/active_slot"
+CURRENT_SOCKET="/run/til/current.sock"
+HEALTH_RETRIES=15
+HEALTH_INTERVAL=2
+
+DRY_RUN=false
+ASSUME_YES=false
+for arg in "$@"; do
+    case "$arg" in
+        --dry-run) DRY_RUN=true ;;
+        --yes | -y) ASSUME_YES=true ;;
+        *) echo "Usage: rollback [--dry-run] [--yes]"; exit 1 ;;
+    esac
+done
+
+# curl is not installed by default on a minimal Ubuntu/Debian container. The
+# health check below sends stderr to /dev/null, so a missing binary looks
+# EXACTLY like an app that will not boot: every attempt fails, then the slot is
+# stopped and the deploy "rolls back" a release that was in fact serving fine.
+# Cost an hour on a first deploy in 2026-09 -- the journal showed Bandit had
+# bound the socket three seconds in and was simply sitting there. Check once,
+# up front, before anything is stopped or wiped.
+if ! command -v curl > /dev/null 2>&1; then
+    echo "==> curl is not installed, so the health check cannot run."
+    echo "    Install it and retry:  apt-get install -y curl"
+    exit 1
+fi
+
+if [[ ! -f "$STATE_FILE" ]]; then
+    echo "==> No active slot recorded, so there is nothing to roll back from"
+    exit 1
+fi
+
+ACTIVE=$(cat "$STATE_FILE")
+case "$ACTIVE" in
+    blue) TARGET="green" ;;
+    green) TARGET="blue" ;;
+    *) echo "==> Unrecognised active slot: '$ACTIVE'"; exit 1 ;;
+esac
+TARGET_SOCKET=$(grep -E '^SOCKET=' "/opt/til/$TARGET.env" | cut -d= -f2)
+
+if [[ ! -x "/opt/til/$TARGET/bin/til" ]]; then
+    echo "==> $TARGET holds no release, so there is nothing to roll back to."
+    echo "    This is expected until a second deploy has run."
+    exit 1
+fi
+
+echo "==> Rolling back: $ACTIVE -> $TARGET (socket $TARGET_SOCKET)"
+echo "==> Migrations are NOT reverted. Everything the newer release applied stays applied, so"
+echo "    this is only safe if those migrations were backward compatible with $TARGET's code."
+
+if [[ "$DRY_RUN" == true ]]; then
+    echo "==> Dry run, stopping here. Would have:"
+    echo "    started til@$TARGET and waited for a healthy $TARGET_SOCKET"
+    echo "    pointed $CURRENT_SOCKET at it"
+    echo "    enabled til@$TARGET, then stopped and disabled til@$ACTIVE"
+    exit 0
+fi
+
+if [[ "$ASSUME_YES" != true ]]; then
+    if [[ ! -t 0 ]]; then
+        echo "==> Refusing to roll back non-interactively without --yes"
+        exit 1
+    fi
+    read -r -p "Type the target slot name to confirm ($TARGET): " reply
+    if [[ "$reply" != "$TARGET" ]]; then
+        echo "==> Aborted, nothing changed"
+        exit 1
+    fi
+fi
+
+echo "==> Starting til@$TARGET"
+systemctl start "til@$TARGET"
+
+echo "==> Waiting for health check on $TARGET_SOCKET"
+for i in $(seq 1 $HEALTH_RETRIES); do
+    if curl -sf --unix-socket "$TARGET_SOCKET" "http://localhost/health" > /dev/null 2>&1; then
+        echo "==> Health check passed"
+        break
+    fi
+    if [[ $i -eq $HEALTH_RETRIES ]]; then
+        echo "==> $TARGET failed its health check, so it is no better than what is running."
+        echo "    Stopping it and leaving traffic on $ACTIVE."
+        systemctl stop "til@$TARGET"
+        exit 1
+    fi
+    sleep $HEALTH_INTERVAL
+done
+
+echo "==> Switching Caddy to $TARGET_SOCKET"
+ln -sfn "$TARGET_SOCKET" "$CURRENT_SOCKET"
+
+echo "==> Enabling til@$TARGET on boot"
+systemctl enable "til@$TARGET"
+
+echo "==> Stopping and disabling $ACTIVE"
+systemctl disable "til@$ACTIVE" 2>/dev/null || true
+systemctl --no-block stop "til@$ACTIVE" || true
+
+echo "$TARGET" > "$STATE_FILE"
+echo "==> Rolled back. Active slot: $TARGET"
+echo "==> The next deploy will replace $ACTIVE, so the bad release is not reused."

@@ -27,15 +27,7 @@ if config_env() == :prod do
       environment variable ARTICLE_PATH is missing.
       """
 
-  domains =
-    System.get_env("DOMAINS") ||
-      raise """
-      environment variable DOMAINS is missing.
-      """
-
-  config :til,
-    article_path: article_path,
-    domains: String.split(domains)
+  config :til, article_path: article_path
 
   # The secret key base is used to sign/encrypt cookies and other secrets.
   # A default value is used in config/dev.exs and config/test.exs but you
@@ -50,40 +42,15 @@ if config_env() == :prod do
       """
 
   host = System.get_env("PHX_HOST") || "example.com"
-  port = String.to_integer(System.get_env("PORT") || "4000")
+
+  http =
+    case System.get_env("SOCKET") do
+      nil -> [ip: {127, 0, 0, 1}, port: String.to_integer(System.get_env("PORT") || "4000")]
+      socket_path -> [ip: {:local, socket_path}, port: 0]
+    end
 
   config :til, TilWeb.Endpoint,
     url: [host: host, port: 443, scheme: "https"],
-    http: [
-      # Enable IPv6 and bind on all interfaces.
-      # Set it to  {0, 0, 0, 0, 0, 0, 0, 1} for local network only access.
-      # See the documentation on https://hexdocs.pm/bandit/Bandit.html
-      # for details about using IPv6 vs IPv4 and loopback vs public addresses.
-      ip: {0, 0, 0, 0, 0, 0, 0, 0},
-      port: port
-    ],
-    # The TLS certificate/key are provided at runtime by SiteEncrypt.
-    https: [
-      ip: {0, 0, 0, 0, 0, 0, 0, 0},
-      port: 443
-    ],
+    http: http,
     secret_key_base: secret_key_base
-
-  # ## Configuring the mailer
-  #
-  # In production you need to configure the mailer to use a different adapter.
-  # Also, you may need to configure the Swoosh API client of your choice if you
-  # are not using SMTP. Here is an example of the configuration:
-  #
-  #     config :til, Til.Mailer,
-  #       adapter: Swoosh.Adapters.Mailgun,
-  #       api_key: System.get_env("MAILGUN_API_KEY"),
-  #       domain: System.get_env("MAILGUN_DOMAIN")
-  #
-  # For this example you need include a HTTP client required by Swoosh API client.
-  # Swoosh supports Hackney and Finch out of the box:
-  #
-  #     config :swoosh, :api_client, Swoosh.ApiClient.Hackney
-  #
-  # See https://hexdocs.pm/swoosh/Swoosh.html#module-installation for details.
 end

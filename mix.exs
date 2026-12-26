@@ -42,17 +42,16 @@ defmodule Til.MixProject do
       {:lazy_html, ">= 0.1.0", only: :test},
       {:phoenix_live_dashboard, "~> 0.9"},
       {:esbuild, "~> 0.10", runtime: Mix.env() == :dev},
-      {:swoosh, "~> 1.16"},
       {:telemetry_metrics, "~> 1.0"},
       {:telemetry_poller, "~> 1.0"},
       {:gettext, "~> 1.0"},
       {:jason, "~> 1.2"},
       {:bandit, "~> 1.5"},
       {:tailwind, "~> 0.2", runtime: Mix.env() == :dev},
-      {:mdex, "~> 0.13"},
+      {:mdex, "~> 0.16"},
+      {:mdex_native, "~> 0.5"},
       {:makeup, "~> 1.1"},
-      {:makeup_elixir, "~> 1.0"},
-      {:site_encrypt, "~> 0.7"}
+      {:makeup_elixir, "~> 1.0"}
     ]
   end
 

@@ -12,7 +12,6 @@ config :til, TilWeb.Endpoint,
   # Binding to loopback ipv4 address prevents access from other machines.
   # Change to `ip: {0, 0, 0, 0}` to allow access from other machines.
   http: [port: port],
-  https: [port: port + 443],
   check_origin: false,
   code_reloader: true,
   debug_errors: true,
@@ -23,10 +22,7 @@ config :til, TilWeb.Endpoint,
     tailwind: {Tailwind, :install_and_run, [:default, ~w(--sourcemap=inline --watch)]}
   ]
 
-config :til,
-  article_path: "articles",
-  domains: ["localhost", "til.test"],
-  site_encrypt_port: port + 1
+config :til, article_path: "articles"
 
 # ## SSL Support
 #

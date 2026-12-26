@@ -93,5 +93,5 @@ jobs:
           TARGET: '${{ secrets.DEPLOY_LOCATION }}'
           REMOTE_PORT:  '${{ secrets.DEPLOY_PORT }}'
           REMOTE_USER:  '${{ secrets.DEPLOY_USER }}'
-          CMD: "./deploy"
+          CMD: "/opt/til/deploy"
 

@@ -1,0 +1,22 @@
+[Unit]
+Description=Erlang port mapper, shared by all Erlang nodes on this host
+After=network.target
+
+# Its own service, so that stopping a slot can never take epmd down with it. The
+# apps run with -start_epmd false and Requires=epmd.service.
+[Service]
+DynamicUser=yes
+ProtectSystem=strict
+ProtectHome=yes
+ExecStart=/usr/local/bin/epmd -address 127.0.0.1
+# Only count as started once it answers, so a slot never boots too early.
+ExecStartPost=/bin/sh -c 'until /usr/local/bin/epmd -names >/dev/null 2>&1; do sleep 0.1; done'
+Restart=always
+# Without this, epmd dying restarts every slot that Requires= it: the default mode goes through a
+# stopped state and systemd restarts the dependents along with it. With direct they are left alone
+# and their nodes register again by themselves.
+RestartMode=direct
+RestartSec=1
+
+[Install]
+WantedBy=multi-user.target
