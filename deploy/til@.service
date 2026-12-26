@@ -1,0 +1,61 @@
+[Unit]
+Description=til (%i)
+After=syslog.target
+After=network.target
+After=epmd.service
+Requires=epmd.service
+
+[Service]
+TimeoutSec=120
+# A dedicated system user, never root: a bug in the app must not hand out the
+# host. The env files stay root:root 0600; systemd reads them before it drops
+# privileges. See "Never run the app as root" in SKILL.md.
+User=til
+# Group=caddy (not root) so any socket file this instance binds (see SOCKET
+# in %i.env) is group-owned by caddy from the moment it's created -- no
+# follow-up chgrp step needed, and nothing to forget on a path that doesn't
+# go through the deploy script (a bare `systemctl restart`, or a reboot
+# starting whichever slot is enabled). UMask leaves the group bit open so
+# that group actually gets write access.
+Group=caddy
+UMask=0007
+# The filesystem is read-only for the app, /tmp is private and /home and /root
+# are invisible. The only writable place is /run/til. Add exactly what
+# the app needs beyond that (StateDirectory=, ReadWritePaths=, one capability),
+# never a wider user.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+# Shared by both slots so the persistent current.sock symlink and whichever
+# slot's not-yet-active socket both survive the other slot's restarts.
+# RuntimeDirectoryPreserve=yes is load-bearing, not cosmetic: without it,
+# systemd removes /run/til the moment ANY unit instance that declares
+# it stops -- including the slot being retired at the end of a normal
+# deploy -- even while the other slot is still actively using it. Cleared
+# only on a full reboot (tmpfs).
+RuntimeDirectory=til
+RuntimeDirectoryPreserve=yes
+# Also HOME and RELEASE_TMP in /opt/til/env.
+WorkingDirectory=/run/til
+
+EnvironmentFile=/opt/til/env
+EnvironmentFile=/opt/til/%i.env
+
+# Bandit/Thousand Island does not unlink a pre-existing path before bind()ing
+# a unix socket -- it crashes with :eaddrinuse. Every slot leaves its own
+# socket file behind when it stops (nothing removes it), so without this the
+# *next* time this same slot starts, every deploy after that fails
+# deterministically.
+ExecStartPre=/bin/rm -f /run/til/%i.sock
+ExecStart=/opt/til/%i/bin/til start
+ExecStop=/opt/til/%i/bin/til stop
+# Reboot safety net: deploy's own `ln -sfn` is what normally repoints
+# current.sock, but a reboot restarts whichever slot is `enabled` without
+# going through deploy. If that slot is the one active_slot names, relink it
+# so Caddy has something to dial even without a deploy having run.
+ExecStartPost=/bin/sh -c '[ "$(cat /opt/til/active_slot 2>/dev/null)" != "%i" ] || ln -sfn /run/til/%i.sock /run/til/current.sock'
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

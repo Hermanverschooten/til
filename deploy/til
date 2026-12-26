@@ -1,0 +1,42 @@
+#!/usr/bin/env sh
+# Runs a release command (remote, rpc, eval, ...) against the active slot, with the same environment
+# as the service and as the app's own user.
+STATE_FILE="/opt/til/active_slot"
+
+if [ "$(id -u)" -ne 0 ]; then
+    echo "Run this as root: it reads /opt/til/env, then drops to til" >&2
+    exit 1
+fi
+
+if [ -f "$STATE_FILE" ]; then
+    SLOT=$(cat "$STATE_FILE")
+else
+    echo "No active slot found" >&2
+    exit 1
+fi
+
+# Read line by line, like systemd does. Sourcing would let the shell expand $ and & in a value.
+load_env() {
+    while IFS= read -r line || [ -n "$line" ]; do
+        case "$line" in
+            '' | '#'* | ';'*) continue ;;
+            *=*) ;;
+            *) continue ;;
+        esac
+        value=${line#*=}
+        case "$value" in
+            \"*\") value=${value#\"}; value=${value%\"} ;;
+            \'*\') value=${value#\'}; value=${value%\'} ;;
+        esac
+        export "${line%%=*}=$value"
+    done < "$1"
+}
+
+load_env /opt/til/env
+load_env "/opt/til/${SLOT}.env"
+# The service already serves this slot. An `eval` that starts the app must not start a second server.
+unset PHX_SERVER
+
+cd /run/til || exit 1
+exec runuser -u til -- env HOME=/run/til RELEASE_TMP=/run/til \
+    "/opt/til/${SLOT}/bin/til" "$@"

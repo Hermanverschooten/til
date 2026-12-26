@@ -7,10 +7,7 @@ config :til, TilWeb.Endpoint,
   secret_key_base: "lk2nAQoKXLdbwV44Kktizd16eklQl/yEfGUevCtnFoxO4EB01K4o74356kc9LyyB",
   server: false
 
-config :til, article_path: "tmp/articles", domains: ["localhost"]
-
-# In test we don't send emails.
-config :til, Til.Mailer, adapter: Swoosh.Adapters.Test
+config :til, article_path: "tmp/articles"
 
 # Print only warnings and errors during test
 config :logger, level: :warning

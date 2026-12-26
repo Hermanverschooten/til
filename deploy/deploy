@@ -1,0 +1,97 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+STATE_FILE="/opt/til/active_slot"
+STAGING_DIR="/opt/til/staging"
+# Fixed forever: Caddy's config names this path and never changes, so a
+# deploy never touches Caddy's config or its admin API at all. The cutover
+# is this script repointing the symlink to whichever slot just passed
+# /health. Caddy re-resolves it on every new backend connection (a fresh
+# connect(2), like any path lookup), so this is atomic and instant with no
+# reload. See "Unix socket upstream" in SKILL.md for why this replaced the
+# admin-API PATCH design, and its "Sharing a host with another app" section
+# if this Caddyfile serves more than one app.
+CURRENT_SOCKET="/run/til/current.sock"
+HEALTH_RETRIES=30
+HEALTH_INTERVAL=2
+
+# curl is not installed by default on a minimal Ubuntu/Debian container. The
+# health check below sends stderr to /dev/null, so a missing binary looks
+# EXACTLY like an app that will not boot: every attempt fails, then the slot is
+# stopped and the deploy "rolls back" a release that was in fact serving fine.
+# Cost an hour on a first deploy in 2026-09 -- the journal showed Bandit had
+# bound the socket three seconds in and was simply sitting there. Check once,
+# up front, before anything is stopped or wiped.
+if ! command -v curl > /dev/null 2>&1; then
+    echo "==> curl is not installed, so the health check cannot run."
+    echo "    Install it and retry:  apt-get install -y curl"
+    exit 1
+fi
+
+if [[ -f "$STATE_FILE" ]]; then
+    ACTIVE=$(cat "$STATE_FILE")
+else
+    ACTIVE="none"
+fi
+
+if [[ "$ACTIVE" == "blue" ]]; then
+    TARGET="green"
+else
+    TARGET="blue"
+fi
+TARGET_SOCKET=$(grep -E '^SOCKET=' "/opt/til/$TARGET.env" | cut -d= -f2)
+
+echo "==> Active: $ACTIVE, deploying to: $TARGET (socket $TARGET_SOCKET)"
+
+echo "==> Clearing /opt/til/$TARGET"
+# tar -x only adds and overwrites; it never deletes. Without this, a file renamed or removed
+# from priv/static (or an erts-* upgrade) stays on disk and keeps being served/loaded forever,
+# because each deploy extracts on top of whatever this slot already had rather than fresh.
+# The inactive slot should already be stopped from the end of the previous deploy, but stop it
+# again here rather than assume — rm -rf under a running release is not something to risk.
+systemctl stop "til@$TARGET" 2>/dev/null || true
+rm -rf "/opt/til/$TARGET"
+
+echo "==> Extracting release to /opt/til/$TARGET"
+mkdir -p "/opt/til/$TARGET"
+# This script runs as root, and root's tar restores the CI runner's uid by default. That uid could
+# belong to a service user here, which could then rewrite its own code. Keep the release root-owned.
+tar --no-same-owner -zxf "$STAGING_DIR/til.tar.gz" -C "/opt/til/$TARGET"
+
+# epmd.service runs its own copy, outside the slots, because the slots get wiped.
+if [[ ! -x /usr/local/bin/epmd ]]; then
+    echo "==> Installing epmd"
+    install -o root -g root -m 755 "/opt/til/$TARGET"/erts-*/bin/epmd /usr/local/bin/epmd
+fi
+
+echo "==> Starting til@$TARGET"
+systemctl start "til@$TARGET"
+
+echo "==> Waiting for health check on $TARGET_SOCKET"
+for i in $(seq 1 $HEALTH_RETRIES); do
+    if curl -sf --unix-socket "$TARGET_SOCKET" "http://localhost/health" > /dev/null 2>&1; then
+        echo "==> Health check passed"
+        break
+    fi
+    if [[ $i -eq $HEALTH_RETRIES ]]; then
+        echo "==> Health check failed after $HEALTH_RETRIES attempts, rolling back"
+        systemctl stop "til@$TARGET"
+        exit 1
+    fi
+    sleep $HEALTH_INTERVAL
+done
+
+echo "==> Switching Caddy to $TARGET_SOCKET"
+ln -sfn "$TARGET_SOCKET" "$CURRENT_SOCKET"
+
+echo "==> Enabling til@$TARGET on boot"
+systemctl enable "til@$TARGET"
+
+echo "==> Stopping and disabling old slot: $ACTIVE"
+if [[ "$ACTIVE" != "none" ]]; then
+    systemctl disable "til@$ACTIVE"
+    systemctl --no-block stop "til@$ACTIVE"
+fi
+
+echo "$TARGET" > "$STATE_FILE"
+echo "==> Deploy complete. Active slot: $TARGET"

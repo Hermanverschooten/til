@@ -38,3 +38,14 @@ CONTENT contains the article in markdown format, with support for elixir syntax 
 For images I have added the option to add extra attributes by appending a `|` to the url followed by the attributes seperated with a comma.
 _Caution_ If adding Tailwind classes, make sure they exist in your css-file. These changes to the image tag are made at runtime.
 
+## Production
+
+Runs blue/green: two slots (`til@blue`, `til@green`) on unix sockets in `/run/til`. Caddy handles HTTPS and passes
+requests to `current.sock`; `/opt/til/deploy` points that at the new slot once `/health` answers.
+
+The app runs as the unprivileged user `til` and can write nothing outside `/run/til`. Its secrets are in
+`/opt/til/env`, readable by root only. The articles are in `/opt/til/articles`. The files in `deploy/` are installed
+on the server by hand; CI ships only the release.
+
+As root on the server, `til remote` opens a console on the live slot and `/opt/til/rollback` goes back to the
+previous release.
