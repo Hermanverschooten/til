@@ -69,7 +69,7 @@ systemctl start "til@$TARGET"
 
 echo "==> Waiting for health check on $TARGET_SOCKET"
 for i in $(seq 1 $HEALTH_RETRIES); do
-    if curl -sf --unix-socket "$TARGET_SOCKET" "http://localhost/health" > /dev/null 2>&1; then
+    if curl -sf --max-time 5 --unix-socket "$TARGET_SOCKET" "http://localhost/health" > /dev/null 2>&1; then
         echo "==> Health check passed"
         break
     fi
