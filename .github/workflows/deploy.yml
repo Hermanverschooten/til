@@ -7,7 +7,7 @@ on:
 
 jobs:
   build:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
 
     env:
       MIX_ENV: prod
@@ -16,7 +16,7 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Install OTP and Elixir
-        uses: erlef/setup-beam@v1.24.0
+        uses: erlef/setup-beam@v1
         id: elixir
         with:
           version-file: "mise.toml"
@@ -28,7 +28,7 @@ jobs:
           cache-name: mix-deps-prod
         with:
           path: deps
-          key: ${{ runner.os }}-${{ steps.elixir.outputs.otp-version }}-${{ steps.elixir.outputs.elixir-version }}-${{ env.cache-name }}-${{ hashFiles(format('{0}{1}', github.workspace, '/mix.lock'))}}
+          key: ${{ runner.os }}-ubuntu-26.04-${{ steps.elixir.outputs.otp-version }}-${{ steps.elixir.outputs.elixir-version }}-${{ env.cache-name }}-${{ hashFiles(format('{0}{1}', github.workspace, '/mix.lock'))}}
 
       - name: Cache build
         uses: actions/cache@v5
@@ -36,13 +36,13 @@ jobs:
           cache-name: mix-build-prod-v1
         with:
           path: _build
-          key: ${{ runner.os }}-${{ steps.elixir.outputs.otp-version }}-${{ steps.elixir.outputs.elixir-version }}-${{ env.cache-name }}-${{ hashFiles(format('{0}{1}', github.workspace, '/mix.lock'))}}
+          key: ${{ runner.os }}-ubuntu-26.04-${{ steps.elixir.outputs.otp-version }}-${{ steps.elixir.outputs.elixir-version }}-${{ env.cache-name }}-${{ hashFiles(format('{0}{1}', github.workspace, '/mix.lock'))}}
 
       - run: mix deps.get --only prod
       - run: mix deps.compile
 
   deploy:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     needs: build
 
     env:
@@ -52,7 +52,7 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Install OTP and Elixir
-        uses: erlef/setup-beam@v1.24.0
+        uses: erlef/setup-beam@v1
         id: elixir
         with:
           version-file: "mise.toml"
@@ -64,7 +64,7 @@ jobs:
           cache-name: mix-deps-prod
         with:
           path: deps
-          key: ${{ runner.os }}-${{ steps.elixir.outputs.otp-version }}-${{ steps.elixir.outputs.elixir-version }}-${{ env.cache-name }}-${{ hashFiles(format('{0}{1}', github.workspace, '/mix.lock'))}}
+          key: ${{ runner.os }}-ubuntu-26.04-${{ steps.elixir.outputs.otp-version }}-${{ steps.elixir.outputs.elixir-version }}-${{ env.cache-name }}-${{ hashFiles(format('{0}{1}', github.workspace, '/mix.lock'))}}
 
       - name: Cache build
         uses: actions/cache@v5
@@ -72,7 +72,7 @@ jobs:
           cache-name: mix-build-prod-v1
         with:
           path: _build
-          key: ${{ runner.os }}-${{ steps.elixir.outputs.otp-version }}-${{ steps.elixir.outputs.elixir-version }}-${{ env.cache-name }}-${{ hashFiles(format('{0}{1}', github.workspace, '/mix.lock'))}}
+          key: ${{ runner.os }}-ubuntu-26.04-${{ steps.elixir.outputs.otp-version }}-${{ steps.elixir.outputs.elixir-version }}-${{ env.cache-name }}-${{ hashFiles(format('{0}{1}', github.workspace, '/mix.lock'))}}
 
       - run: mix compile
       - run: mix assets.deploy
